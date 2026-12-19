@@ -21,10 +21,12 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
 .btn .small{display:block;font-size:12px;color:var(--sub);margin-top:4px}
 .btn.primary{background:var(--primary);color:#fff}
 .btn.primary .small{color:#dbeafe}
-.btn.ghost{background:transparent;box-shadow:none;color:var(--primary);font-size:14px;padding:10px}
 .btn:disabled{opacity:.5}
-.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
+.top .left{display:flex;align-items:center;gap:12px;min-width:0}
 .top .back{background:none;border:none;color:var(--primary);font-size:15px;padding:6px 0;cursor:pointer}
+.mini{background:none;border:none;color:var(--sub);font-size:13px;padding:6px 2px;cursor:pointer;text-decoration:underline}
+.mini.primary{color:var(--primary)}
 .progress{color:var(--sub);font-size:13px;text-align:right}
 .qcard{background:var(--card);border-radius:14px;padding:14px 14px 10px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
 .qtype{display:inline-block;font-size:12px;color:var(--primary);background:#e8f0fe;border-radius:6px;padding:1px 8px;margin-bottom:6px}
@@ -46,9 +48,19 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
 .fb .expl img{max-width:100%;height:auto;display:block;margin:6px 0;border-radius:6px}
 .fb .exptitle{font-weight:700;margin-bottom:2px}
 .foot{margin-top:12px}
-.tools{display:flex;gap:10px;justify-content:center;margin-top:16px}
+.tools{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap}
 .tools button{background:none;border:none;color:var(--sub);font-size:13px;padding:6px 8px;cursor:pointer;text-decoration:underline}
 .hint{color:#9ca3af;font-size:12px;text-align:center;margin-top:14px;line-height:1.7}
+.seqbar{display:flex;gap:8px;margin:10px 0 0}
+.seqbar .btn{font-size:15px;padding:10px;margin:0;flex:1}
+.dir-mask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.dir-panel{background:#fff;width:100%;max-width:640px;max-height:72vh;border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.dir-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.dir-head b{font-size:16px}
+.dir-head button{background:none;border:none;color:var(--primary);font-size:15px;padding:4px 6px;cursor:pointer}
+.dir-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;overflow-y:auto;padding-bottom:6px}
+.dir-grid button{aspect-ratio:1/1;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:15px;color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.dir-grid button.cur{border-color:var(--primary);background:#f0f6ff;color:var(--primary);font-weight:700}
 </style>
 </head>
 <body>
@@ -61,6 +73,7 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     <button class="btn" id="mSeq" disabled>顺序刷题</button>
     <button class="btn" id="mWrong" disabled>错题重刷<span class="small" id="wrongCount">错题 0 道</span></button>
     <div class="tools">
+      <button id="btnReloadHome">刷新页面</button>
       <button id="btnExport">导出备份</button>
       <button id="btnImport">导入备份</button>
       <input type="file" id="fileImport" accept="application/json,.json" style="display:none">
@@ -70,9 +83,13 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
 
   <section id="quiz" class="hidden">
     <div class="top">
-      <button class="back" id="btnHome">← 返回首页</button>
-      <span class="progress" id="progress"></span>
+      <div class="left">
+        <button class="back" id="btnHome">← 返回首页</button>
+        <button class="mini" id="btnReload">刷新</button>
+      </div>
+      <button class="mini primary" id="btnSkip">跳过</button>
     </div>
+    <div class="progress" id="progress" style="margin-bottom:8px"></div>
     <div class="qcard">
       <span class="qtype" id="qtype"></span>
       <div class="stem" id="stem"></div>
@@ -83,7 +100,18 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
       <button class="btn primary" id="btnSubmit">提交</button>
       <button class="btn primary hidden" id="btnNext">下一题</button>
     </div>
+    <div class="seqbar hidden" id="seqBar">
+      <button class="btn" id="btnCatalog">目录</button>
+      <button class="btn" id="btnRestart">重新开始</button>
+    </div>
   </section>
+
+  <div class="dir-mask hidden" id="dirMask">
+    <div class="dir-panel">
+      <div class="dir-head"><b>题目目录</b><button id="dirClose">关闭</button></div>
+      <div class="dir-grid" id="dirGrid"></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -94,7 +122,8 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
   var READY = false;
   var WRONG_KEY = 'mech_wrongbank_v1';
   var BACKUP_KEY = 'mech_wrongbank_backup_v1';
-  var state = { mode: null, queue: [], pos: 0, answered: false, selected: {} };
+  var SEQ_KEY = 'mech_seq_progress_v1';
+  var state = { mode: null, queue: [], pos: 0, answered: false, selected: {}, corrected: 0 };
 
   function $(id){ return document.getElementById(id); }
   function loadWrong(){
@@ -107,6 +136,20 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     localStorage.setItem(WRONG_KEY, JSON.stringify(wb));
     localStorage.setItem(BACKUP_KEY, JSON.stringify(wb));
     refreshWrongCount();
+  }
+  function loadSeqPos(){
+    try {
+      var o = JSON.parse(localStorage.getItem(SEQ_KEY) || 'null');
+      if (o && typeof o === 'object' && Number.isInteger(o.pos) && o.pos >= 0) return o.pos;
+    } catch(e){}
+    return 0;
+  }
+  function saveSeqPos(){
+    if (state.mode !== 'seq') return;
+    try { localStorage.setItem(SEQ_KEY, JSON.stringify({ pos: state.pos })); } catch(e){}
+  }
+  function clearSeqPos(){
+    try { localStorage.removeItem(SEQ_KEY); } catch(e){}
   }
   function refreshWrongCount(){
     var wb = loadWrong();
@@ -158,11 +201,13 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
       var wb = loadWrong();
       var ids = Object.keys(wb).filter(function(id){ return byId[id]; });
       if (ids.length === 0){ alert('错题库为空，先去刷题吧'); return; }
-      state = { mode: mode, queue: shuffle(ids), pos: 0, answered: false, selected: {} };
+      state = { mode: mode, queue: shuffle(ids), pos: 0, answered: false, selected: {}, corrected: 0 };
     } else if (mode === 'seq'){
-      state = { mode: mode, queue: ALL.map(function(q){ return q.id; }), pos: 0, answered: false, selected: {} };
+      var saved = loadSeqPos();
+      if (saved < 0 || saved >= ALL.length) saved = 0;
+      state = { mode: mode, queue: ALL.map(function(q){ return q.id; }), pos: saved, answered: false, selected: {}, corrected: 0 };
     } else {
-      state = { mode: 'random', queue: shuffle(ALL.map(function(q){ return q.id; })), pos: 0, answered: false, selected: {} };
+      state = { mode: 'random', queue: shuffle(ALL.map(function(q){ return q.id; })), pos: 0, answered: false, selected: {}, corrected: 0 };
     }
     showScreen('quiz');
     renderQuestion();
@@ -220,27 +265,13 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     $('btnSubmit').classList.remove('hidden');
     $('btnSubmit').disabled = false;
     $('btnNext').classList.add('hidden');
+    $('btnSkip').classList.remove('hidden');
+    $('seqBar').classList.toggle('hidden', state.mode !== 'seq');
+    saveSeqPos();
   }
 
-  function onSubmit(){
-    var q = current();
-    var keys = Object.keys(state.selected);
-    if (keys.length === 0){ alert('请先选择答案再提交'); return; }
-    if (state.answered) return;
-    state.answered = true;
-
-    var correct = (q.answer.length === keys.length) && q.answer.every(function(k){ return !!state.selected[k]; });
-
-    document.querySelectorAll('#opts input').forEach(function(i){ i.disabled = true; });
-    document.querySelectorAll('#opts .opt').forEach(function(lab){
-      var key = lab.querySelector('input').value;
-      var isSel = !!state.selected[key];
-      var isAns = q.answer.indexOf(key) >= 0;
-      lab.classList.remove('selected');
-      if (isAns) lab.classList.add('correct');
-      else if (isSel) lab.classList.add('wrong');
-    });
-
+  function updateWrongBank(q, correct, skipped){
+    if (skipped) return;
     var wb = loadWrong();
     var e = wb[q.id] || { streak: 0, wrongCount: 0 };
     if (state.mode === 'wrong'){
@@ -249,7 +280,7 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
         if (e.streak >= 2){
           delete wb[q.id];
           saveWrong(wb);
-          alert('连续答对两次，已移出错题库');
+          state.corrected++;
         } else {
           wb[q.id] = e;
           saveWrong(wb);
@@ -261,16 +292,32 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
         saveWrong(wb);
       }
     } else if (!correct){
-      e.streak = 0;
+      // 随机/顺序模式：只把错题记入错题库，不改变连对数（连对只在错题重刷累计）
       e.wrongCount = (e.wrongCount || 0) + 1;
       wb[q.id] = e;
       saveWrong(wb);
     }
+  }
+
+  function finishAnswer(correct, skipped){
+    var q = current();
+    document.querySelectorAll('#opts input').forEach(function(i){ i.disabled = true; });
+    document.querySelectorAll('#opts .opt').forEach(function(lab){
+      var key = lab.querySelector('input').value;
+      var isSel = !!state.selected[key];
+      var isAns = q.answer.indexOf(key) >= 0;
+      lab.classList.remove('selected');
+      if (isAns) lab.classList.add('correct');
+      else if (isSel) lab.classList.add('wrong');
+    });
+
+    updateWrongBank(q, correct, skipped);
 
     var fb = $('fb');
     fb.innerHTML = '';
     fb.className = 'fb ' + (correct ? 'ok' : 'bad');
-    var head = el('div', '', correct ? '回答正确' : '回答错误');
+    var headText = correct ? (skipped ? '已跳过（按答对处理，不计入错题连对）' : '回答正确') : '回答错误';
+    var head = el('div', '', headText);
     head.style.fontWeight = '700';
     fb.appendChild(head);
     fb.appendChild(el('div', 'ans', '正确答案：' + q.answer.map(function(k){ return k.toUpperCase(); }).join('、')));
@@ -284,12 +331,31 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
 
     $('btnSubmit').classList.add('hidden');
     $('btnNext').classList.remove('hidden');
+    $('btnSkip').classList.add('hidden');
     try { fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch(err){}
+  }
+
+  function onSubmit(){
+    if (state.answered) return;
+    var keys = Object.keys(state.selected);
+    if (keys.length === 0){ alert('请先选择答案再提交'); return; }
+    var q = current();
+    state.answered = true;
+    var correct = (q.answer.length === keys.length) && q.answer.every(function(k){ return !!state.selected[k]; });
+    finishAnswer(correct, false);
+  }
+
+  function onSkip(){
+    if (state.answered) return;
+    if (!current()) return;
+    state.answered = true;
+    finishAnswer(true, true);
   }
 
   function onNext(){
     if (!state.answered) return;
     if (state.pos + 1 >= state.queue.length){
+      if (state.mode === 'seq') clearSeqPos();
       alert('本轮题目已全部完成');
       goHome();
       return;
@@ -298,10 +364,62 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     renderQuestion();
   }
 
+  function restartSeq(){
+    if (state.mode !== 'seq') return;
+    state.pos = 0;
+    state.answered = false;
+    state.selected = {};
+    try { window.scrollTo(0, 0); } catch(e){}
+    renderQuestion();
+    saveSeqPos();
+  }
+
+  function openCatalog(){
+    if (state.mode !== 'seq') return;
+    var grid = $('dirGrid');
+    grid.innerHTML = '';
+    for (var i = 0; i < state.queue.length; i++){
+      (function(idx){
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = String(idx + 1);
+        if (idx === state.pos) b.className = 'cur';
+        b.addEventListener('click', function(){
+          state.pos = idx;
+          state.answered = false;
+          state.selected = {};
+          renderQuestion();
+          saveSeqPos();
+          $('dirMask').classList.add('hidden');
+        });
+        grid.appendChild(b);
+      })(i);
+    }
+    var cur = grid.querySelector('.cur');
+    if (cur && cur.scrollIntoView) { try { cur.scrollIntoView({ block: 'center' }); } catch(e){} }
+    $('dirMask').classList.remove('hidden');
+  }
+
+  function closeCatalog(){ $('dirMask').classList.add('hidden'); }
+
+  function showCorrectedSummary(){
+    var n = state.corrected || 0;
+    if (n > 0){
+      state.corrected = 0;
+      alert('本轮一共纠正 ' + n + ' 道错题');
+    }
+  }
+
   function goHome(){
-    state = { mode: null, queue: [], pos: 0, answered: false, selected: {} };
+    showCorrectedSummary();
+    state = { mode: null, queue: [], pos: 0, answered: false, selected: {}, corrected: 0 };
     showScreen('home');
     refreshWrongCount();
+  }
+
+  function reloadPage(){
+    showCorrectedSummary();
+    location.reload();
   }
 
   function exportBackup(){
@@ -343,13 +461,12 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     ALL = data.questions || [];
     byId = {};
     ALL.forEach(function(q){ byId[q.id] = q; });
-    var metas = ['mRandom', 'mSeq', 'mWrong'];
     if (!ALL.length){
       $('loadStatus').textContent = '题库没有内容';
       return;
     }
     READY = true;
-    metas.forEach(function(id){ $(id).disabled = false; });
+    ['mRandom', 'mSeq', 'mWrong'].forEach(function(id){ $(id).disabled = false; });
     $('loadStatus').textContent = '';
     refreshWrongCount();
   }
@@ -360,19 +477,36 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
   $('btnHome').addEventListener('click', goHome);
   $('btnSubmit').addEventListener('click', onSubmit);
   $('btnNext').addEventListener('click', onNext);
+  $('btnSkip').addEventListener('click', onSkip);
+  $('btnReload').addEventListener('click', reloadPage);
+  $('btnReloadHome').addEventListener('click', reloadPage);
   $('btnExport').addEventListener('click', exportBackup);
   $('btnImport').addEventListener('click', function(){ $('fileImport').click(); });
+  $('btnCatalog').addEventListener('click', openCatalog);
+  $('btnRestart').addEventListener('click', restartSeq);
+  $('dirClose').addEventListener('click', closeCatalog);
+  $('dirMask').addEventListener('click', function(e){ if (e.target === $('dirMask')) closeCatalog(); });
   $('fileImport').addEventListener('change', function(e){
     if (e.target.files && e.target.files[0]) importBackupFile(e.target.files[0]);
     e.target.value = '';
   });
 
+  window.addEventListener('beforeunload', function(e){
+    if (state.corrected > 0){
+      e.preventDefault();
+      e.returnValue = '本轮一共纠正 ' + state.corrected + ' 道错题';
+    }
+  });
+  window.addEventListener('pagehide', function(){
+    if (state.corrected > 0){
+      state.corrected = 0;
+    }
+  });
+
   fetch('data.json', { cache: 'no-cache' })
     .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(boot)
-    .catch(function(e){
-      $('loadStatus').textContent = '题库加载失败：' + e.message + '。请刷新重试。';
-    });
+    .catch(function(e){ $('loadStatus').textContent = '题库加载失败：' + e.message + '。请点击刷新重试。'; });
 })();
 </script>
 </body>
