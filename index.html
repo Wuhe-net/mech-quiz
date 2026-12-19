@@ -207,7 +207,7 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
       if (saved < 0 || saved >= ALL.length) saved = 0;
       state = { mode: mode, queue: ALL.map(function(q){ return q.id; }), pos: saved, answered: false, selected: {}, corrected: 0 };
     } else {
-      state = { mode: 'random', queue: shuffle(ALL.map(function(q){ return q.id; })), pos: 0, answered: false, selected: {}, corrected: 0 };
+      state = { mode: 'random', queue: ALL.map(function(q){ return q.id; }), pos: Math.floor(Math.random() * ALL.length), answered: false, selected: {}, corrected: 0 };
     }
     showScreen('quiz');
     renderQuestion();
@@ -222,7 +222,9 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     var q = current();
     state.answered = false;
     state.selected = {};
-    $('progress').textContent = (state.pos + 1) + ' / ' + state.queue.length + '　' + MODE_NAMES[state.mode];
+    $('progress').textContent = state.mode === 'random'
+      ? ('随机刷题　第 ' + (state.pos + 1) + ' 题')
+      : ((state.pos + 1) + ' / ' + state.queue.length + '　' + MODE_NAMES[state.mode]);
     $('qtype').textContent = TYPE_NAMES[q.type] || '选择题';
     var stem = $('stem');
     stem.textContent = q.stem || '';
@@ -316,7 +318,7 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
     var fb = $('fb');
     fb.innerHTML = '';
     fb.className = 'fb ' + (correct ? 'ok' : 'bad');
-    var headText = correct ? (skipped ? '已跳过（按答对处理，不计入错题连对）' : '回答正确') : '回答错误';
+    var headText = skipped ? '已跳过' : (correct ? '回答正确' : '回答错误');
     var head = el('div', '', headText);
     head.style.fontWeight = '700';
     fb.appendChild(head);
@@ -354,6 +356,11 @@ h1{font-size:24px;margin:8px 0 4px;text-align:center}
 
   function onNext(){
     if (!state.answered) return;
+    if (state.mode === 'random'){
+      state.pos = Math.floor(Math.random() * state.queue.length);
+      renderQuestion();
+      return;
+    }
     if (state.pos + 1 >= state.queue.length){
       if (state.mode === 'seq') clearSeqPos();
       alert('本轮题目已全部完成');
